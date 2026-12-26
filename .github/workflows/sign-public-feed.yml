@@ -1,0 +1,135 @@
+name: DubJunkie public release signing
+'on':
+  workflow_dispatch:
+  schedule:
+    - cron: '17 10 * * *'
+      timezone: America/New_York
+permissions: {}
+concurrency:
+  group: dubjunkie-public-signing
+  cancel-in-progress: false
+jobs:
+  sign:
+    if: github.repository == 'Dubjunkie/signed-release-feed' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: write
+    steps:
+      - name: Validate and sign public release metadata only
+        env:
+          DUBJUNKIE_SIGNING_KEY: ${{ secrets.DUBJUNKIE_SIGNING_KEY }}
+          REPO_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          node --input-type=module <<'DUBJUNKIE_SIGNER'
+          import { createPrivateKey, createPublicKey, createHash, sign, verify } from 'node:crypto';
+          
+          'use strict';
+          // The public feed accepts only release-specific fields. No personal list, progress, ownership, tags, or settings.
+          function validatePublicReleaseFeed(v){
+           const err=message=>{throw new Error(message)};
+           const exact=(o,required,optional=[])=>!!o&&typeof o==='object'&&!Array.isArray(o)&&required.every(k=>Object.hasOwn(o,k))&&Object.keys(o).every(k=>required.includes(k)||optional.includes(k));
+           const str=(s,n,min=0)=>typeof s==='string'&&s.length>=min&&s.length<=n&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(s);
+           const date=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&!isNaN(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+           const time=s=>s===''||typeof s==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+           const id=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{1,150}$/.test(s);
+           const mal=s=>typeof s==='string'&&/^\d{0,10}$/.test(s);
+           const services=['Crunchyroll','HIDIVE','Hulu','Netflix','Prime Video','Disney+','HBO Max','OceanVeil','Other services'];
+           const domains=['crunchyroll.com','hidive.com','sentai.com','sentai-filmworks.com','sentaifilmworks.com','mediaocd.com','animecornerstore.com','animecornerstore.net','amazon.com','amzn.to','primevideo.com','hulu.com','netflix.com','tudum.com','disneyplus.com','disney.com','max.com','hbomax.com','adultswim.com','oceanveil.net','aniplexusa.com','aniplexofamerica.com','normanicgrav.co.uk','animenewsnetwork.com','animecorner.me','animehunch.com','animenewsnetwork.cc','myanimelist.net','anilist.co','tubitv.com','retrocrush.tv','youtube.com','tvmaze.com','apple.com','fandango.com','vudu.com','gkids.com','shoutfactory.com','shoutstudios.com','discotekmedia.com','viz.com','animelimited.com','robertsanimecornerstore.com','play.google.com','microsoft.com','imgix.net','media-amazon.com','ssl-images-amazon.com','shopify.com','cdn.shopify.com','images.squarespace-cdn.com','crunchyrollcdn.com','c4.crunchyroll.com','s3.amazonaws.com'];
+           const url=s=>{if(!str(s,1800,9))return false;try{const u=new URL(s);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&domains.some(d=>u.hostname===d||u.hostname.endsWith('.'+d))&&![...u.searchParams.keys()].some(k=>/^(token|auth|key|password|session|email|sig|signature|access_token|api_key)$/i.test(k))}catch{return false}};
+           const urls=(a,max)=>Array.isArray(a)&&a.length>=1&&a.length<=max&&a.every(url);
+           const unique=(a,check,cap,key='id')=>Array.isArray(a)&&a.length<=cap&&a.every(check)&&new Set(a.map(x=>x[key])).size===a.length;
+           const checked=s=>date(s)&&s<=v.asOf;
+           const p=(x)=>exact(x,['seller','price','checked','currency','availability','kind','url'],['note'])&&str(x.seller,100,1)&&!/(?:gruv|movies unlimited)/i.test(x.seller)&&typeof x.price==='number'&&Number.isFinite(x.price)&&x.price>=0&&x.price<=100000&&checked(x.checked)&&x.currency==='USD'&&str(x.availability,300)&&str(x.kind,100)&&url(x.url)&&(!Object.hasOwn(x,'note')||str(x.note,600));
+           const retailer=x=>exact(x,['seller','checked','status','url'],['note','variantNote','calendarSource'])&&str(x.seller,100,1)&&!/(?:gruv|movies unlimited)/i.test(x.seller)&&checked(x.checked)&&str(x.status,300)&&url(x.url)&&(!Object.hasOwn(x,'note')||str(x.note,600))&&(!Object.hasOwn(x,'variantNote')||str(x.variantNote,600))&&(!Object.hasOwn(x,'calendarSource')||url(x.calendarSource));
+           const disc=x=>exact(x,['id','title','date','format','steel','edition','publisher','source','upc','audio','priceSnapshots','retailerChecks'],['art','artSource','dateNote','listPrice','listPriceLabel','listPriceSource','referenceCalendar','priceReference','dateLabel','artNote'])&&id(x.id)&&str(x.title,350,1)&&date(x.date)&&str(x.format,100,1)&&typeof x.steel==='boolean'&&str(x.edition,250,1)&&str(x.publisher,150,1)&&url(x.source)&&typeof x.upc==='string'&&/^(?:\d{8}|\d{12,14})?$/.test(x.upc)&&x.audio==='English'&&Array.isArray(x.priceSnapshots)&&x.priceSnapshots.length<=50&&x.priceSnapshots.every(p)&&Array.isArray(x.retailerChecks)&&x.retailerChecks.length<=30&&x.retailerChecks.every(retailer)&&['art','artSource','listPriceSource','referenceCalendar'].every(k=>!Object.hasOwn(x,k)||url(x[k]))&&(!x.art||!!x.artSource)&&['dateNote','listPriceLabel','priceReference','dateLabel','artNote'].every(k=>!Object.hasOwn(x,k)||str(x[k],500))&&(!Object.hasOwn(x,'listPrice')||(typeof x.listPrice==='number'&&Number.isFinite(x.listPrice)&&x.listPrice>=0&&x.listPrice<=100000&&!!x.listPriceSource));
+           const dub=x=>exact(x,['id','title','provider','date','timeET','status','release','malId','sources','notes','access','watchUrl','rating','checked','audio'])&&id(x.id)&&str(x.title,350,1)&&services.includes(x.provider)&&['listed','announced','weekly','undated'].includes(x.status)&&(x.status==='undated'?x.date===''&&x.timeET==='':date(x.date)&&time(x.timeET))&&str(x.release,350,1)&&mal(x.malId)&&urls(x.sources,8)&&str(x.notes,2000)&&str(x.access,400)&& (x.watchUrl===''||url(x.watchUrl))&&str(x.rating,100)&&checked(x.checked)&&x.audio==='English';
+           const sub=x=>exact(x,['id','title','provider','date','timeET','release','kind','status','note','watchUrl','sources','checked','dubDate'])&&id(x.id)&&str(x.title,350,1)&&str(x.provider,100,1)&&date(x.date)&&time(x.timeET)&&str(x.release,400,1)&&['streaming','physical','digital','theatrical'].includes(x.kind)&&['confirmed','dub-announced','audio-lead','dub-released'].includes(x.status)&&str(x.note,3000)&&url(x.watchUrl)&&urls(x.sources,10)&&checked(x.checked)&&(x.dubDate===''||date(x.dubDate));
+           const news=x=>exact(x,['id','title','provider','kind','published','summary','release','malId','rating','sourceName','url','uncut','adult'])&&id(x.id)&&str(x.title,350,1)&&str(x.provider,100,1)&&['Announcement','New dub','Cast','Returning dub','Uncut release','Release update','Catalogue addition','Public headline'].includes(x.kind)&&checked(x.published)&&str(x.summary,1800,1)&&str(x.release,200)&&mal(x.malId)&&str(x.rating,100)&&str(x.sourceName,100,1)&&url(x.url)&&typeof x.uncut==='boolean'&&x.adult===false;
+           if(!exact(v,['format','version','asOf','region','notice','dubEvents','subtitleEvents','news','releases'])||v.format!=='dubjunkie-public-releases-v1'||!Number.isSafeInteger(v.version)||v.version<1||v.version>100000000||!date(v.asOf)||v.region!=='US'||v.notice!=='Public release metadata only; no personal records.')err('Unexpected public release schema.');
+           if(!unique(v.dubEvents,dub,600)||!unique(v.subtitleEvents,sub,600)||!unique(v.news,news,500)||!unique(v.releases,disc,400))err('Public release records failed strict validation.');
+           const upcs=v.releases.map(x=>x.upc).filter(Boolean);if(new Set(upcs).size!==upcs.length)err('Duplicate physical edition codes.');
+           if(new TextEncoder().encode(JSON.stringify(v)).length>450000)err('Public release payload too large.');
+           return v;
+          }
+          
+          const SOURCE='https://api.github.com/repos/Dubjunkie/release-feed-test/contents/public-release-feed.json?ref=main';
+          const DEST='https://api.github.com/repos/Dubjunkie/signed-release-feed/contents/signed-release-feed.json';
+          const envelopeFormat='dubjunkie-signed-public-v1', algorithm='ECDSA-P256-SHA256-P1363';
+          const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join('|')===keys.slice().sort().join('|');
+          class SafeError extends Error {}
+          const fail=s=>{throw new SafeError(s)};
+          const validDate=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&!isNaN(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+          function decode(s,max){
+           if(typeof s!=='string'||s.length>Math.ceil(max/3)*4||!/^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(s))fail('Invalid base64.');
+           const b=Buffer.from(s,'base64');if(b.length>max||b.toString('base64')!==s)fail('Invalid base64.');return b;
+          }
+          const parse=b=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(b));
+          function canonical(p){
+           try{validatePublicReleaseFeed(p)}catch{fail('Public-only release schema rejected; no publication.')}
+           return Buffer.from(JSON.stringify(p),'utf8');
+          }
+          function readFile(f,path){
+           if(f.path!==path||f.encoding!=='base64'||typeof f.content!=='string'||!Number.isInteger(f.size)||f.size<1||f.size>650000||!(/^[a-f0-9]{40}$/).test(f.sha))fail('Unexpected GitHub file response.');
+           const bytes=decode(f.content.replace(/\s/g,''),650000);if(bytes.length!==f.size)fail('File size mismatch.');
+           return {bytes,sha:f.sha};
+          }
+          async function request(url,{token='',method='GET',body}={}){
+           // Never send the write token to the staging repository.
+           if(url!==SOURCE&&url!==DEST&&url!==DEST+'?ref=main')fail('Unapproved destination.');
+           if(url===SOURCE&&(token||method!=='GET'))fail('Unapproved source operation.');
+           if(url!==SOURCE&&!token)fail('Missing repository token.');
+           const headers={Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'DubJunkie-public-release-signer'};
+           if(token)headers.Authorization='Bearer '+token;
+           if(body)headers['Content-Type']='application/json';
+           return fetch(url,{method,headers,body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(20000)});
+          }
+          async function main(){
+           if(process.env.GITHUB_REPOSITORY?.toLowerCase()!=='dubjunkie/signed-release-feed'||process.env.GITHUB_REF!=='refs/heads/main'||!['workflow_dispatch','schedule'].includes(process.env.GITHUB_EVENT_NAME))fail('Wrong repository, branch or trigger.');
+           const keyText=process.env.DUBJUNKIE_SIGNING_KEY,token=process.env.REPO_TOKEN;
+           if(!keyText||!token)fail('Missing signing key or workflow token.');
+           delete process.env.DUBJUNKIE_SIGNING_KEY;
+           delete process.env.REPO_TOKEN;
+           let key;try{key=createPrivateKey({key:decode(keyText,2048),format:'der',type:'pkcs8'})}catch{fail('Signing key is not a valid PKCS8 key. Check repository secret.')}
+           if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1')fail('Expected an ECDSA P-256 key.');
+           const pub=createPublicKey(key);
+           const fingerprint=createHash('sha256').update(pub.export({type:'spki',format:'der'})).digest('hex');
+           if(fingerprint!=="fbec9aa2cae0c1f5d035bea8cc132228ae9f18d771d035e48f8c32094ab75d15")fail('Signing key does not match the application’s trusted public key.');
+           const source=await request(SOURCE);if(source.status!==200)fail('Public source feed unavailable.');
+           const src=readFile(await source.json(),'public-release-feed.json');
+           const payload=canonical(parse(src.bytes)),data=parse(payload);
+           const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+           if(!validDate(today)||data.asOf>today||(Date.parse(today)-Date.parse(data.asOf))/86400000>14)fail('Source feed too old or future-dated.');
+           const existing=await request(DEST+'?ref=main',{token});
+           let sha;
+           if(existing.status===200){
+            const f=readFile(await existing.json(),'signed-release-feed.json');sha=f.sha;
+            const prev=parse(f.bytes);
+            if(!exact(prev,['format','algorithm','payload','signature'])||prev.format!==envelopeFormat||prev.algorithm!==algorithm)fail('Existing signed file has incorrect format.');
+            const bytes=decode(prev.payload,450000),sig=decode(prev.signature,64);
+            if(sig.length!==64||!verify('sha256',bytes,{key:pub,dsaEncoding:'ieee-p1363'},sig))fail('Previous signature does not match this key. Stop, do not overwrite.');
+            const old=canonical(parse(bytes));if(!old.equals(bytes))fail('Existing payload not canonical.');
+            const oldData=parse(old),oldVersion=oldData.version;
+            if(data.asOf<oldData.asOf)fail('Older research date refused.');
+            if(data.version<oldVersion)fail('Older version refused.');
+            if(data.version===oldVersion){
+             if(!payload.equals(bytes))fail('Conflicting same-version data refused.');
+             console.log('PASS: version '+data.version+' is already signed; no write.');return;
+            }
+           }else if(existing.status!==404)fail('Cannot check current signed file safely.');
+           const signature=sign('sha256',payload,{key,dsaEncoding:'ieee-p1363'});
+           if(signature.length!==64||!verify('sha256',payload,{key:pub,dsaEncoding:'ieee-p1363'},signature))fail('Self-verification failed.');
+           const envelope={format:envelopeFormat,algorithm,payload:payload.toString('base64'),signature:signature.toString('base64')};
+           const file=Buffer.from(JSON.stringify(envelope,null,2)+'\n','utf8');
+           const body={message:'Publish signed public release feed version '+data.version,content:file.toString('base64'),branch:'main',...(sha?{sha}:{})};
+           const write=await request(DEST,{token,method:'PUT',body});
+           if(![200,201].includes(write.status))fail('Publication failed or conflicted; stop, do not retry.');
+           const readback=await request(DEST+'?ref=main',{token});
+           if(readback.status!==200)fail('Publication attempted but readback unavailable; do not retry.');
+           const saved=readFile(await readback.json(),'signed-release-feed.json');
+           if(!saved.bytes.equals(file))fail('Publication attempted but readback differs; do not retry.');
+           console.log('PASS: signed public release feed version '+data.version+' published and verified.');
+          }
+          try{await main()}catch(e){console.error(e instanceof SafeError?e.message:'Public signing stopped because an unexpected error occurred. Check the workflow without sharing secrets.');process.exitCode=1}
+          DUBJUNKIE_SIGNER
