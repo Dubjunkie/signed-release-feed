@@ -1,0 +1,6 @@
+{
+  "format": "dubjunkie-signed-public-v1",
+  "algorithm": "ECDSA-P256-SHA256-P1363",
+  "payload": "eyJmb3JtYXQiOiJkdWJqdW5raWUtcHVibGljLXJlbGVhc2VzLXYxIiwidmVyc2lvbiI6MSwiYXNPZiI6IjIwMjYtMTItMjYiLCJyZWdpb24iOiJVUyIsIm5vdGljZSI6IlB1YmxpYyByZWxlYXNlIG1ldGFkYXRhIG9ubHk7IG5vIHBlcnNvbmFsIHJlY29yZHMuIiwiZHViRXZlbnRzIjpbXSwic3VidGl0bGVFdmVudHMiOltdLCJuZXdzIjpbXSwicmVsZWFzZXMiOltdfQ==",
+  "signature": "S1jnjn0mkiD+HyyrY+aP6Jlp1B427tDLZo6uVAbe9Xo39BNbnagdLIj8NCX5idoDbn751xI1qG+eZUEj8JAOmw=="
+}
